@@ -1,4 +1,4 @@
-const booksService = require('../services/books.service');
+const booksRepo = require('../models/books.repository');
 
 const bookSchema = {
     title: {
@@ -6,163 +6,242 @@ const bookSchema = {
         required: true,
         min: 2,
         max: 200,
-        message: 'Title is required'
+        message: 'Title is required',
     },
     author: {
         type: 'string',
         required: true,
         min: 2,
         max: 120,
-        message: 'Author is required'
+        message: 'Author is required',
     },
     isbn: {
         type: 'string',
         required: true,
         pattern: /^(?:\d{10}|\d{13})$/,
         patternMessage: 'ISBN must contain 10 or 13 digits',
-        message: 'ISBN is required'
+        message: 'ISBN is required',
     },
     year: {
         type: 'integer',
         required: true,
         min: 1450,
-        max: new Date().getFullYear(),
-        message: 'Publication year is required'
+        max: 2026,
+        message: 'Publication year is required',
     },
     genre: {
         type: 'enum',
         required: true,
-        values: booksService.ALLOWED_GENRES,
-        message: 'Genre is required'
+        values: ['fiction', 'non-fiction', 'science', 'history', 'tech', 'other'],
+        message: 'Genre is required',
     },
     copiesTotal: {
         type: 'integer',
         required: true,
         min: 1,
         max: 10000,
-        message: 'Total copies is required'
-    }
+        message: 'Total copies is required',
+    },
 };
 
-const MSG_MAP = {
-    created: 'Book created',
-    updated: 'Book updated',
-    deleted: 'Book deleted'
-};
-
-async function renderList(req, res) {
-    const { q = '', genre = '', sort = 'createdAt', order = 'desc', msg = '' } = req.query;
-    const books = await booksService.listBooks({
-        q,
-        genre: genre || undefined,
-        sort,
-        order
-    });
-
-    res.render('books/list', {
-        title: 'Books Catalog',
-        books,
-        genres: booksService.ALLOWED_GENRES,
-        sortFields: booksService.ALLOWED_SORT_FIELDS,
-        filters: { q, genre, sort, order },
-        notice: MSG_MAP[msg] || ''
-    });
+function parsePositiveInt(raw) {
+    const id = Number(raw);
+    return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-function renderNewForm(req, res) {
-    res.render('books/form', {
-        title: 'Add New Book',
-        mode: 'create',
-        actionUrl: '/books',
-        genres: booksService.ALLOWED_GENRES,
-        book: {
-            title: '',
-            author: '',
-            isbn: '',
-            year: new Date().getFullYear(),
-            genre: 'programming',
-            copiesTotal: 1
-        },
-        fieldErrors: {}
-    });
+function normalizeBookPayload(body = {}) {
+    const copiesTotal = Number(body.copies_total ?? body.copiesTotal ?? 1);
+    const copiesAvailable = Number(
+        body.copies_available ?? body.copiesAvailable ?? copiesTotal
+    );
+
+    return {
+        isbn: String(body.isbn || '').trim(),
+        title: String(body.title || '').trim(),
+        author: String(body.author || '').trim(),
+        is_rare: Boolean(body.is_rare ?? body.isRare ?? false),
+        copies_total: copiesTotal,
+        copies_available: copiesAvailable,
+    };
+}
+
+async function list(req, res, next) {
+    try {
+        const result = await booksRepo.findAll(req.query);
+        return res.json(result);
+    } catch (err) {
+        return next(err);
+    }
+}
+
+async function getById(req, res, next) {
+    try {
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).json({ error: 'Invalid book id' });
+        }
+
+        const book = await booksRepo.findByIdWithLoans(id);
+        if (!book) {
+            return res.status(404).json({ error: 'Book not found' });
+        }
+
+        return res.json({ data: book });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+async function create(req, res, next) {
+    try {
+        const payload = normalizeBookPayload(req.body);
+        const created = await booksRepo.create(payload);
+        res.set('Location', `/api/books/${created.id}`);
+        return res.status(201).json({ data: created });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+async function update(req, res, next) {
+    try {
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).json({ error: 'Invalid book id' });
+        }
+
+        const payload = normalizeBookPayload(req.body);
+        const updated = await booksRepo.update(id, payload);
+        if (!updated) {
+            return res.status(404).json({ error: 'Book not found' });
+        }
+
+        return res.json({ data: updated });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+async function remove(req, res, next) {
+    try {
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).json({ error: 'Invalid book id' });
+        }
+
+        const deleted = await booksRepo.remove(id);
+        if (!deleted) {
+            return res.status(404).json({ error: 'Book not found' });
+        }
+
+        return res.status(204).send();
+    } catch (err) {
+        return next(err);
+    }
+}
+
+async function apiListBooks(req, res, next) {
+    return list(req, res, next);
+}
+
+async function apiGetBook(req, res, next) {
+    return getById(req, res, next);
 }
 
 async function createBook(req, res, next) {
     try {
-        const created = await booksService.createBook(req.body);
-        res.redirect(303, `/books/${created.id}?msg=created`);
+        const payload = normalizeBookPayload(req.body);
+        const created = await booksRepo.create(payload);
+        return res.redirect(`/books/${created.id}`);
     } catch (err) {
-        if (err.status === 409) {
-            return res.status(409).render('books/form', {
-                title: 'Add New Book',
-                mode: 'create',
-                actionUrl: '/books',
-                genres: booksService.ALLOWED_GENRES,
-                book: req.body,
-                fieldErrors: err.fieldErrors || { isbn: err.message }
-            });
-        }
-        next(err);
+        return next(err);
     }
-}
-
-function renderShow(req, res) {
-    const notice = MSG_MAP[req.query.msg] || '';
-    res.render('books/show', {
-        title: req.item.title,
-        book: req.item,
-        notice
-    });
-}
-
-function renderEditForm(req, res) {
-    res.render('books/form', {
-        title: `Edit: ${req.item.title}`,
-        mode: 'edit',
-        actionUrl: `/books/${req.item.id}`,
-        genres: booksService.ALLOWED_GENRES,
-        book: req.item,
-        fieldErrors: {}
-    });
 }
 
 async function updateBook(req, res, next) {
     try {
-        const updated = await booksService.updateBook(req.params.id, req.body);
-        res.redirect(303, `/books/${updated.id}?msg=updated`);
-    } catch (err) {
-        if (err.status === 409) {
-            return res.status(409).render('books/form', {
-                title: `Edit: ${req.item.title}`,
-                mode: 'edit',
-                actionUrl: `/books/${req.params.id}`,
-                genres: booksService.ALLOWED_GENRES,
-                book: { ...req.item, ...req.body },
-                fieldErrors: err.fieldErrors || { isbn: err.message }
-            });
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).send('Invalid book id');
         }
-        next(err);
+
+        const payload = normalizeBookPayload(req.body);
+        const updated = await booksRepo.update(id, payload);
+        if (!updated) {
+            return res.status(404).send('Book not found');
+        }
+
+        return res.redirect(`/books/${id}`);
+    } catch (err) {
+        return next(err);
     }
 }
 
-async function deleteBook(req, res) {
-    await booksService.deleteBook(req.params.id);
-    res.redirect(303, '/books?msg=deleted');
+async function deleteBook(req, res, next) {
+    try {
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).send('Invalid book id');
+        }
+
+        const deleted = await booksRepo.remove(id);
+        if (!deleted) {
+            return res.status(404).send('Book not found');
+        }
+
+        return res.redirect('/books');
+    } catch (err) {
+        return next(err);
+    }
 }
 
-async function apiListBooks(req, res) {
-    const { q = '', genre = '', sort = 'createdAt', order = 'desc' } = req.query;
-    const books = await booksService.listBooks({
-        q,
-        genre: genre || undefined,
-        sort,
-        order
-    });
-    res.status(200).json(books);
+async function renderList(req, res, next) {
+    try {
+        const result = await booksRepo.findAll(req.query);
+        return res.render('books/index', { books: result.data, meta: result.meta });
+    } catch (err) {
+        return next(err);
+    }
 }
 
-function apiGetBook(req, res) {
-    res.status(200).json(req.item);
+function renderNewForm(req, res) {
+    return res.render('books/new', { book: null, bookSchema });
+}
+
+async function renderShow(req, res, next) {
+    try {
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).send('Invalid book id');
+        }
+
+        const book = await booksRepo.findByIdWithLoans(id);
+        if (!book) {
+            return res.status(404).send('Book not found');
+        }
+
+        return res.render('books/show', { book });
+    } catch (err) {
+        return next(err);
+    }
+}
+
+async function renderEditForm(req, res, next) {
+    try {
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return res.status(400).send('Invalid book id');
+        }
+
+        const book = await booksRepo.findByIdWithLoans(id);
+        if (!book) {
+            return res.status(404).send('Book not found');
+        }
+
+        return res.render('books/edit', { book, bookSchema });
+    } catch (err) {
+        return next(err);
+    }
 }
 
 module.exports = {
@@ -175,5 +254,10 @@ module.exports = {
     updateBook,
     deleteBook,
     apiListBooks,
-    apiGetBook
+    apiGetBook,
+    list,
+    getById,
+    create,
+    update,
+    remove,
 };
