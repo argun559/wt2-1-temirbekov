@@ -243,16 +243,7 @@ async function renderEditForm(req, res, next) {
         return next(err);
     }
 }
-const { fetchBookByIsbn } = require('../services/openlibrary.client');
 
-router.get('/external/books', async (req, res, next) => {
-    try {
-        const data = await fetchBookByIsbn(req.query.isbn);
-        return res.json({ data });
-    } catch (err) {
-        return next(err);
-    }
-});
 
 module.exports = {
     bookSchema,
