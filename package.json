@@ -1,11 +1,14 @@
-﻿{
-  "name": "wt2-1-temirbekov",
-  "version": "1.0.0",
+{
   "private": true,
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:setup": "node --env-file=.env -e \"const { Client } = require('pg'); const fs = require('fs'); (async () => { const c = new Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query(fs.readFileSync('db/schema.sql', 'utf8')); await c.query(fs.readFileSync('db/seed.sql', 'utf8')); await c.end(); console.log('DB setup complete'); })().catch(e => { console.error(e); process.exit(1); });\""
   },
-  "dependencies": {}
+  "dependencies": {
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  }
 }
