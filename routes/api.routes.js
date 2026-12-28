@@ -1,6 +1,7 @@
 const express = require('express');
 const booksController = require('../controllers/books.controller');
 const loansController = require('../controllers/loans.controller');
+const { fetchBookByIsbn } = require('../services/openlibrary.client');
 
 const router = express.Router();
 
@@ -14,7 +15,6 @@ router.get('/books/:id/loans', loansController.listByBook);
 router.post('/books/:id/loans', loansController.create);
 
 router.get('/reports/member-loans', loansController.memberLoansReport);
-const { fetchBookByIsbn } = require('../services/openlibrary.client');
 
 router.get('/external/books', async (req, res, next) => {
     try {
