@@ -14,5 +14,15 @@ router.get('/books/:id/loans', loansController.listByBook);
 router.post('/books/:id/loans', loansController.create);
 
 router.get('/reports/member-loans', loansController.memberLoansReport);
+const { fetchBookByIsbn } = require('../services/openlibrary.client');
+
+router.get('/external/books', async (req, res, next) => {
+    try {
+        const data = await fetchBookByIsbn(req.query.isbn);
+        return res.json({ data });
+    } catch (err) {
+        return next(err);
+    }
+});
 
 module.exports = router;
